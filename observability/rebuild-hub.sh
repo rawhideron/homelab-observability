@@ -67,6 +67,7 @@ done
 # goodman_reunion's observability-178 Argo CD app deploys.
 kubectl apply -f "${REPO_ROOT}/observability/alertmanager/host-slack.yaml"
 kubectl apply -f "${REPO_ROOT}/observability/alertmanager/java-patch-slack.yaml"
+kubectl apply -f "${REPO_ROOT}/observability/alertmanager/chkrootkit-slack.yaml"
 
 sudo install -m 0755 "${REPO_ROOT}/observability/otel-forward.py" /usr/local/bin/otel-forward.py
 sudo install -m 0644 "${REPO_ROOT}/observability/otel-forward.service" /etc/systemd/system/otel-forward.service

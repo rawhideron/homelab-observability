@@ -479,6 +479,20 @@ fires when a lookup fails or the check hasn't run in 2 days.
 channel. Run it now with `sudo systemctl start java-patch-check` and read
 `/var/lib/node_exporter/textfile/java_patch.prom`.
 
+**Rootkit scan (230):** `chkrootkit.timer` scans 230 daily and compares the
+result with the reviewed `/var/log/chkrootkit/log.expected`.
+`observability/chkrootkit-check/` adds a drop-in (`install.sh`) that checks each
+result right after the scan and writes `chkrootkit_*` metrics to node_exporter's
+textfile directory. It drops only differences it can verify: the BPFDoor warning
+when the process is the host's own unmodified `chronyd`, files that belong to a
+package and match its checksums (new kernels), and interfaces that are not
+promiscuous. `ChkrootkitUrgent` fires for infected binaries, hidden processes,
+promiscuous interfaces, known rootkits and BPFDoor on any other process;
+`ChkrootkitReview` for any other difference; `ChkrootkitCheckFailing` when a scan
+did not finish or none ran for 2 days. The rules and Slack route are in
+`observability/alertmanager/chkrootkit-slack.yaml` and post to the same Slack
+channel. Scan now with `sudo systemctl start chkrootkit` (about 90 seconds).
+
 **Firewall:** UFW is inactive on every host, so 9100 is reachable from the
 LAN; it serves read-only metrics. Scrapes come from the hub (the kind pods
 are NATed to the Zephyrus's address). When UFW is rolled out, allow only the hub:
@@ -518,6 +532,8 @@ homelab-observability/
 │   │   └── install.sh                       # Installer script
 │   ├── alertmanager/host-slack.yaml         # Slack route for HostDiskUsageCritical
 │   ├── alertmanager/java-patch-slack.yaml   # Slack route for JavaPatchAvailable/CheckFailing
+│   ├── alertmanager/chkrootkit-slack.yaml   # Rules and Slack route for the rootkit scan
+│   ├── chkrootkit-check/                    # turns 230's daily chkrootkit result into metrics
 │   ├── java-patch-check/                    # daily check that 230's Java is patched (timer + textfile)
 │   └── node-exporter/                       # Prometheus node_exporter on each physical host
 │       ├── node_exporter.service            # systemd unit (non-root, mount excludes)
