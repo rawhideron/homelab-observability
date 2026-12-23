@@ -479,14 +479,18 @@ fires when a lookup fails or the check hasn't run in 2 days.
 channel. Run it now with `sudo systemctl start java-patch-check` and read
 `/var/lib/node_exporter/textfile/java_patch.prom`.
 
-**Rootkit scan (230):** `chkrootkit.timer` scans 230 daily and compares the
+**Rootkit scan (230 and 178):** `chkrootkit.timer` scans each host daily and compares the
 result with the reviewed `/var/log/chkrootkit/log.expected`.
 `observability/chkrootkit-check/` adds a drop-in (`install.sh`) that checks each
 result right after the scan and writes `chkrootkit_*` metrics to node_exporter's
 textfile directory. It drops only differences it can verify: the BPFDoor warning
 when the process is the host's own unmodified `chronyd`, files that belong to a
-package and match its checksums (new kernels), and interfaces that are not
-promiscuous. `ChkrootkitUrgent` fires for infected binaries, hidden processes,
+package and match its checksums (new kernels), interfaces that are not
+promiscuous, and "infected ports" that are only part of an IPv6 address. 178's
+baseline lists `basename`, `date`, `dirname`, `echo` and `env` as INFECTED:
+Ubuntu 26.04's Rust coreutils contain the word "bash", which chkrootkit looks
+for. They were compared with Ubuntu's package on 2026-12-23 and are checked
+against it on every scan. `ChkrootkitUrgent` fires for infected binaries, hidden processes,
 promiscuous interfaces, known rootkits and BPFDoor on any other process;
 `ChkrootkitReview` for any other difference; `ChkrootkitCheckFailing` when a scan
 did not finish or none ran for 2 days. The rules and Slack route are in
@@ -533,7 +537,7 @@ homelab-observability/
 │   ├── alertmanager/host-slack.yaml         # Slack route for HostDiskUsageCritical
 │   ├── alertmanager/java-patch-slack.yaml   # Slack route for JavaPatchAvailable/CheckFailing
 │   ├── alertmanager/chkrootkit-slack.yaml   # Rules and Slack route for the rootkit scan
-│   ├── chkrootkit-check/                    # turns 230's daily chkrootkit result into metrics
+│   ├── chkrootkit-check/                    # daily rootkit scan on 230 and 178, as metrics
 │   ├── java-patch-check/                    # daily check that 230's Java is patched (timer + textfile)
 │   └── node-exporter/                       # Prometheus node_exporter on each physical host
 │       ├── node_exporter.service            # systemd unit (non-root, mount excludes)
