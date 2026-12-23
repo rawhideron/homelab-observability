@@ -1,4 +1,4 @@
-# Alerts for the daily chkrootkit scan on 230 (metrics from
+# Alerts for the daily chkrootkit scans on 230 and 178 (metrics from
 # observability/chkrootkit-check/) and their Slack route. Posts where the Trivy
 # CVE alerts go, via the same alertmanager-slack Secret as host-slack.yaml.
 # Applied by rebuild-hub.sh.
@@ -30,19 +30,19 @@ spec:
             summary: "{{ $labels.finding }}"
             description: "Read /var/log/chkrootkit/chkrootkit-daily.log on {{ $labels.host_name }}. If it is harmless, copy log.today over log.expected."
         - alert: ChkrootkitCheckFailing
-          # The last part catches the metrics disappearing while 230 is up.
+          # The last part catches the metrics disappearing while the host is up.
           expr: |
             chkrootkit_check_success{job="host-node-exporter"} == 0
               or time() - chkrootkit_last_scan_timestamp_seconds{job="host-node-exporter"} > 2 * 86400
-              or (absent(chkrootkit_check_success{job="host-node-exporter"})
-                  and on() up{job="host-node-exporter", host_name="pop-os"} == 1)
+              or (up{job="host-node-exporter", host_name=~"pop-os|ron-goodman-ROG-.+"} == 1
+                  unless on(host_name) chkrootkit_check_success{job="host-node-exporter"})
           for: 30m
           labels:
             severity: warning
             namespace: observability
           annotations:
-            summary: "The daily rootkit scan on 230 did not finish, or has not run for 2 days"
-            description: "systemctl status chkrootkit.service on 230."
+            summary: "The daily rootkit scan did not finish, or has not run for 2 days"
+            description: "systemctl status chkrootkit.service on {{ $labels.host_name }}."
 ---
 apiVersion: monitoring.coreos.com/v1alpha1
 kind: AlertmanagerConfig
@@ -58,6 +58,7 @@ spec:
         matchType: "=~"
     groupBy:
       - alertname
+      - host_name
     groupWait: 30s
     groupInterval: 5m
     # Unchanged findings are re-posted weekly, urgent ones daily.
@@ -70,6 +71,7 @@ spec:
             matchType: "="
         groupBy:
           - alertname
+          - host_name
         groupWait: 10s
         groupInterval: 5m
         repeatInterval: 24h
@@ -81,7 +83,7 @@ spec:
             key: webhook-url
           sendResolved: true
           title: >-
-            {{ if eq .Status "resolved" }}:white_check_mark: Rootkit scan alert cleared{{ else if eq .CommonLabels.alertname "ChkrootkitUrgent" }}:rotating_light: URGENT: possible rootkit on 230 (System76){{ else if eq .CommonLabels.alertname "ChkrootkitReview" }}:mag: Rootkit scan on 230 found something to review{{ else }}:warning: Rootkit scan on 230 is not working{{ end }}
+            {{ if eq .Status "resolved" }}:white_check_mark: Rootkit scan alert cleared on {{ else if eq .CommonLabels.alertname "ChkrootkitUrgent" }}:rotating_light: URGENT: possible rootkit on {{ else if eq .CommonLabels.alertname "ChkrootkitReview" }}:mag: Rootkit scan found something to review on {{ else }}:warning: Rootkit scan is not working on {{ end }}{{ if eq .CommonLabels.host_name "pop-os" }}System76 (230){{ else }}Zephyrus (178){{ end }}
           text: |-
             {{ range .Alerts.Firing }}• {{ .Annotations.summary }}
             {{ end }}{{ if .Alerts.Firing }}{{ (index .Alerts.Firing 0).Annotations.description }}
