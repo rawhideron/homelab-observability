@@ -1,0 +1,90 @@
+# Alerts for the daily chkrootkit scan on 230 (metrics from
+# observability/chkrootkit-check/) and their Slack route. Posts where the Trivy
+# CVE alerts go, via the same alertmanager-slack Secret as host-slack.yaml.
+# Applied by rebuild-hub.sh.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: chkrootkit
+  namespace: observability
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: chkrootkit
+      rules:
+        - alert: ChkrootkitUrgent
+          expr: chkrootkit_finding{job="host-node-exporter", severity="urgent"} == 1
+          labels:
+            severity: critical
+            namespace: observability
+          annotations:
+            summary: "{{ $labels.finding }}"
+            description: "Read /var/log/chkrootkit/chkrootkit-daily.log on {{ $labels.host_name }}."
+        - alert: ChkrootkitReview
+          expr: chkrootkit_finding{job="host-node-exporter", severity="review"} == 1
+          labels:
+            severity: warning
+            namespace: observability
+          annotations:
+            summary: "{{ $labels.finding }}"
+            description: "Read /var/log/chkrootkit/chkrootkit-daily.log on {{ $labels.host_name }}. If it is harmless, copy log.today over log.expected."
+        - alert: ChkrootkitCheckFailing
+          # The last part catches the metrics disappearing while 230 is up.
+          expr: |
+            chkrootkit_check_success{job="host-node-exporter"} == 0
+              or time() - chkrootkit_last_scan_timestamp_seconds{job="host-node-exporter"} > 2 * 86400
+              or (absent(chkrootkit_check_success{job="host-node-exporter"})
+                  and on() up{job="host-node-exporter", host_name="pop-os"} == 1)
+          for: 30m
+          labels:
+            severity: warning
+            namespace: observability
+          annotations:
+            summary: "The daily rootkit scan on 230 did not finish, or has not run for 2 days"
+            description: "systemctl status chkrootkit.service on 230."
+---
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: chkrootkit-slack
+  namespace: observability
+spec:
+  route:
+    receiver: chkrootkit-slack
+    matchers:
+      - name: alertname
+        value: ChkrootkitUrgent|ChkrootkitReview|ChkrootkitCheckFailing
+        matchType: "=~"
+    groupBy:
+      - alertname
+    groupWait: 30s
+    groupInterval: 5m
+    # Unchanged findings are re-posted weekly, urgent ones daily.
+    repeatInterval: 168h
+    routes:
+      - receiver: chkrootkit-slack
+        matchers:
+          - name: alertname
+            value: ChkrootkitUrgent
+            matchType: "="
+        groupBy:
+          - alertname
+        groupWait: 10s
+        groupInterval: 5m
+        repeatInterval: 24h
+  receivers:
+    - name: chkrootkit-slack
+      slackConfigs:
+        - apiURL:
+            name: alertmanager-slack
+            key: webhook-url
+          sendResolved: true
+          title: >-
+            {{ if eq .Status "resolved" }}:white_check_mark: Rootkit scan alert cleared{{ else if eq .CommonLabels.alertname "ChkrootkitUrgent" }}:rotating_light: URGENT: possible rootkit on 230 (System76){{ else if eq .CommonLabels.alertname "ChkrootkitReview" }}:mag: Rootkit scan on 230 found something to review{{ else }}:warning: Rootkit scan on 230 is not working{{ end }}
+          text: |-
+            {{ range .Alerts.Firing }}• {{ .Annotations.summary }}
+            {{ end }}{{ if .Alerts.Firing }}{{ (index .Alerts.Firing 0).Annotations.description }}
+            {{ end }}{{ if .Alerts.Resolved }}*Resolved:*
+            {{ range .Alerts.Resolved }}• :white_check_mark: {{ .Annotations.summary }}
+            {{ end }}{{ end }}
