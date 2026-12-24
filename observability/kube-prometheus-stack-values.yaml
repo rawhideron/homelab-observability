@@ -257,6 +257,9 @@ additionalPrometheusRulesMap:
           - alert: JavaPatchAvailable
             expr: java_patch_available{job="host-node-exporter"} == 1
             for: 5m
+            # 230 reboots every morning and its metrics vanish for a minute or two.
+            # Without this, Slack gets a false "cleared" and then the alert again.
+            keep_firing_for: 15m
             labels:
               severity: warning
               namespace: observability
